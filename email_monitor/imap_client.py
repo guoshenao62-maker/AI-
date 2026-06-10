@@ -81,6 +81,7 @@ class ImapClient:
             "date": date,
             "body": body,
             "attachments": attachments,
+            "raw_bytes": raw_email,
         }
 
     @staticmethod

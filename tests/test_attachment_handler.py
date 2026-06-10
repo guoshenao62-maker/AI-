@@ -11,47 +11,68 @@ class TestAttachmentHandler(unittest.TestCase):
         self.config.DOWNLOAD_DIR = "/tmp/test_attachments"
         self.handler = AttachmentHandler(self.config)
 
-    def test_handle_skips_email_without_attachments(self):
-        email_dict = {"subject": "No Attach", "attachments": []}
+    def test_handle_skips_email_without_raw_bytes(self):
+        email_dict = {"subject": "No Content", "raw_bytes": None}
         self.handler.handle(email_dict)
 
     @patch("os.makedirs")
     @patch("builtins.open", new_callable=mock_open)
-    def test_handle_saves_attachment_to_date_dir(self, mock_f, mock_makedirs):
+    def test_handle_saves_eml_file(self, mock_f, mock_makedirs):
         email_dict = {
-            "subject": "Report",
+            "subject": "Test Report",
             "from_addr": "sender@test.com",
             "date": "Tue, 10 Jun 2026 14:00:00 +0800",
-            "body": "",
-            "attachments": [
-                {"filename": "report.pdf", "data": b"pdf content"}
-            ],
+            "raw_bytes": b"raw email content",
+            "attachments": [],
         }
         self.handler.handle(email_dict)
         mock_makedirs.assert_called_once()
-        # open is called twice: first for info.txt, then for attachment
+        # open called once for eml
+        mock_f.assert_called_once()
+        mock_f.return_value.write.assert_called_once_with(b"raw email content")
+
+    @patch("os.makedirs")
+    @patch("builtins.open", new_callable=mock_open)
+    def test_handle_saves_attachment_alongside_eml(self, mock_f, mock_makedirs):
+        email_dict = {
+            "subject": "With Attach",
+            "from_addr": "sender@test.com",
+            "date": "Tue, 10 Jun 2026 14:00:00 +0800",
+            "raw_bytes": b"raw email",
+            "attachments": [
+                {"filename": "data.xlsx", "data": b"excel content"}
+            ],
+        }
+        self.handler.handle(email_dict)
+        # open called twice: eml + attachment
         self.assertEqual(mock_f.call_count, 2)
-        # verify attachment content written
-        mock_f.return_value.write.assert_called_with(b"pdf content")
+        # first call is eml, second is attachment
+        eml_path = mock_f.call_args_list[0][0][0]
+        att_path = mock_f.call_args_list[1][0][0]
+        self.assertTrue(eml_path.endswith(".eml"))
+        self.assertTrue(att_path.endswith("data.xlsx"))
 
     @patch("os.makedirs")
     @patch("os.path.exists")
     @patch("builtins.open", new_callable=mock_open)
-    def test_handle_deduplicates_filenames(self, mock_f, mock_exists, mock_makedirs):
-        mock_exists.side_effect = lambda p: p.endswith("report.pdf")
+    def test_handle_deduplicates_eml(self, mock_f, mock_exists, mock_makedirs):
+        call_count = [0]
+
+        def only_first_eml_exists(path):
+            call_count[0] += 1
+            return call_count[0] == 1 and path.endswith(".eml")
+
+        mock_exists.side_effect = only_first_eml_exists
         email_dict = {
             "subject": "Report",
             "from_addr": "sender@test.com",
             "date": "Tue, 10 Jun 2026 14:00:00 +0800",
-            "body": "",
-            "attachments": [
-                {"filename": "report.pdf", "data": b"pdf content"}
-            ],
+            "raw_bytes": b"raw email",
+            "attachments": [],
         }
         self.handler.handle(email_dict)
-        # last open call is for the attachment
-        saved_path = mock_f.call_args[0][0]
-        self.assertIn("report_1.pdf", saved_path)
+        eml_path = mock_f.call_args[0][0]
+        self.assertIn("Report_sender@test.com_1.eml", eml_path)
 
 
 if __name__ == "__main__":
