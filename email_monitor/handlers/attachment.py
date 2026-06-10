@@ -27,15 +27,6 @@ class AttachmentHandler:
             f.write(raw_bytes)
         logger.info("已保存: %s", eml_path)
 
-        # 同时提取附件
-        for att in email_dict.get("attachments", []):
-            filename = att["filename"] or "unnamed"
-            filepath = os.path.join(save_dir, filename)
-            filepath = self._deduplicate(filepath)
-            with open(filepath, "wb") as f:
-                f.write(att["data"])
-            logger.info("已下载附件: %s", filepath)
-
     @staticmethod
     def _make_eml_name(email_dict):
         subject = email_dict.get("subject", "no_subject")
