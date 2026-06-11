@@ -17,7 +17,7 @@ DEEPSEEK_API_KEY = os.environ.get(
     "sk-284320c25398495f97dd923989208ed2",
 )
 DEEPSEEK_BASE_URL = "https://api.deepseek.com"
-DEEPSEEK_MODEL = "deepseek-chat"
+DEEPSEEK_MODEL = "deepseek-reasoner"
 
 # 分类目录名映射
 CATEGORY_DIR_MAP = {
