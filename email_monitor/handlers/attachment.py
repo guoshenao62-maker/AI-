@@ -26,6 +26,7 @@ class AttachmentHandler:
         with open(eml_path, "wb") as f:
             f.write(raw_bytes)
         logger.info("已保存: %s", eml_path)
+        email_dict["_saved_path"] = eml_path
 
     @staticmethod
     def _make_eml_name(email_dict):
