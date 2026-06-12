@@ -25,6 +25,9 @@ class ClassifyHandler:
             logger.warning("分类失败，文件保留在原处: %s", saved_path)
             return
 
+        # 存储分类结果，供下游 handler（如 DeclarationHandler）使用
+        email_dict["_category"] = category
+
         dir_name = self._config.CATEGORY_DIR_MAP.get(category, "OTHER（其他）")
         target_dir = os.path.join(self._config.CLASSIFY_TARGET_DIR, dir_name)
         os.makedirs(target_dir, exist_ok=True)

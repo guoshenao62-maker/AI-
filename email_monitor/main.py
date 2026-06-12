@@ -7,7 +7,9 @@ from email_monitor.imap_client import ImapClient
 from email_monitor.monitor import Monitor
 from email_monitor.handlers.attachment import AttachmentHandler
 from email_monitor.handlers.classify import ClassifyHandler
+from email_monitor.handlers.declaration import DeclarationHandler
 from email_monitor.classifier import EmailClassifier
+from email_monitor.declaration_extractor import DeclarationExtractor
 
 current_dir = Path(__file__).parent
 sys.path.append(str(current_dir.parent))
@@ -25,7 +27,16 @@ def main():
         sys.exit(1)
 
     client = ImapClient(config)
+
+    # 邮件分类器
     classifier = EmailClassifier(
+        api_key=config.DEEPSEEK_API_KEY,
+        base_url=config.DEEPSEEK_BASE_URL,
+        model=config.DEEPSEEK_MODEL,
+    )
+
+    # 报关单提取器
+    declaration_extractor = DeclarationExtractor(
         api_key=config.DEEPSEEK_API_KEY,
         base_url=config.DEEPSEEK_BASE_URL,
         model=config.DEEPSEEK_MODEL,
@@ -34,6 +45,7 @@ def main():
     handlers = [
         AttachmentHandler(config),
         ClassifyHandler(config, classifier),
+        DeclarationHandler(config, declaration_extractor),
     ]
 
     monitor = Monitor(config, client, handlers)
