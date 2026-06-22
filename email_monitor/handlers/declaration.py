@@ -100,6 +100,9 @@ class DeclarationHandler:
             logger.warning("报关单信息提取失败，AI 未返回有效结果")
             return
 
+        # 存储提取结果，供下游 handler（如 AutoReplyHandler）使用
+        email_dict["_declaration_result"] = result
+
         # 生成标准单文本
         declaration_text = self._format_declaration(result)
 

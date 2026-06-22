@@ -22,10 +22,12 @@ from flask import Flask, jsonify, request, send_from_directory
 
 import email_monitor.config as config
 from email_monitor.imap_client import ImapClient
+from email_monitor.smtp_client import SmtpClient
 from email_monitor.monitor import Monitor
 from email_monitor.handlers.attachment import AttachmentHandler
 from email_monitor.handlers.classify import ClassifyHandler
 from email_monitor.handlers.declaration import DeclarationHandler
+from email_monitor.handlers.auto_reply import AutoReplyHandler
 from email_monitor.classifier import EmailClassifier
 from email_monitor.declaration_extractor import DeclarationExtractor
 from email_monitor.attachment_reader import extract_text_from_attachments
@@ -44,6 +46,7 @@ class EventLog:
         self._events = []          # [{type, time, data}, ...]
         self._emails = {}          # {email_id: email_info}
         self._declarations = []    # [{time, filepath, filename, preview}, ...]
+        self._auto_replies = []    # [{time, to_addr, subject}, ...]
         self._max_events = max_events
         self._last_event_id = 0  # 用于 SSE / 通知查询
 
@@ -116,6 +119,22 @@ class EventLog:
             items.reverse()
             return items[:limit]
 
+    def add_auto_reply(self, to_addr, subject):
+        with self._lock:
+            event = {
+                "id": self._last_event_id + 1,
+                "type": "auto_reply",
+                "time": datetime.now().strftime("%H:%M:%S"),
+                "data": {"to_addr": to_addr, "subject": subject},
+            }
+            self._events.append(event)
+            self._auto_replies.append(event)
+            self._last_event_id = event["id"]
+            if len(self._auto_replies) > 100:
+                self._auto_replies = self._auto_replies[-100:]
+            if len(self._events) > self._max_events:
+                self._events = self._events[-self._max_events:]
+
     def get_stats(self):
         with self._lock:
             categories = {}
@@ -183,6 +202,30 @@ class NotifyingDeclarationHandler:
         return self._handler.handle(email_dict)
 
 
+class NotifyingAutoReplyHandler:
+    """包装 AutoReplyHandler，在发送回复后通知 event_log。"""
+
+    def __init__(self, handler):
+        self._handler = handler
+
+    def handle(self, email_dict):
+        original_send_reply = self._handler._smtp.send_reply
+
+        def notifying_send_reply(original_email, reply_body):
+            result = original_send_reply(original_email, reply_body)
+            if result:
+                to_addr = self._handler._smtp._extract_email_addr(
+                    original_email.get("from_addr", "")
+                )
+                event_log.add_auto_reply(
+                    to_addr, original_email.get("subject", "")
+                )
+            return result
+
+        self._handler._smtp.send_reply = notifying_send_reply
+        return self._handler.handle(email_dict)
+
+
 def _run_monitor():
     """在后台线程中运行邮件监控。"""
     global monitor_state
@@ -211,7 +254,16 @@ def _run_monitor():
         declaration_handler = DeclarationHandler(config, declaration_extractor)
         notifying_dec_handler = NotifyingDeclarationHandler(declaration_handler)
 
-        handlers = [attachment_handler, classify_handler, notifying_dec_handler]
+        smtp_client = SmtpClient(config)
+        auto_reply_handler = AutoReplyHandler(config, smtp_client, declaration_extractor)
+        notifying_reply_handler = NotifyingAutoReplyHandler(auto_reply_handler)
+
+        handlers = [
+            attachment_handler,
+            classify_handler,
+            notifying_dec_handler,
+            notifying_reply_handler,
+        ]
 
         monitor = Monitor(config, client, handlers)
         monitor_state["monitor_instance"] = monitor
@@ -251,6 +303,9 @@ def api_status():
         "status": monitor_state["status"],
         "email": config.EMAIL,
         "poll_interval": config.POLL_INTERVAL,
+        "auto_reply_enabled": config.AUTO_REPLY_ENABLED,
+        "auto_reply_categories": list(config.AUTO_REPLY_CATEGORIES),
+        "auto_reply_count": len(event_log._auto_replies),
         "stats": event_log.get_stats(),
     })
 
@@ -282,6 +337,13 @@ def api_emails():
 def api_declarations():
     limit = request.args.get("limit", 50, type=int)
     return jsonify([d["data"] for d in event_log.get_declarations(limit)])
+
+
+@app.route("/api/replies")
+def api_replies():
+    limit = request.args.get("limit", 50, type=int)
+    replies = event_log._auto_replies[-limit:]
+    return jsonify([r["data"] for r in reversed(replies)])
 
 
 @app.route("/api/events")

@@ -152,11 +152,12 @@
 <div class="main">
 
   <!-- 统计卡片 -->
-  <div class="stats-row">
+  <div class="stats-row" style="grid-template-columns:repeat(5, 1fr);">
     <div class="stat-card"><div class="num" id="stat-total">0</div><div class="label">处理邮件总数</div></div>
     <div class="stat-card green"><div class="num" id="stat-declare">0</div><div class="label">报关委托邮件</div></div>
     <div class="stat-card orange"><div class="num" id="stat-declarations">0</div><div class="label">生成标准单</div></div>
     <div class="stat-card purple"><div class="num" id="stat-interval">60</div><div class="label">轮询间隔(秒)</div></div>
+    <div class="stat-card" style="background:#e8f5e9;"><div class="num" id="stat-replies" style="color:#2e7d32;">0</div><div class="label">自动回复数</div></div>
   </div>
 
   <!-- 设置卡片 -->
@@ -198,6 +199,14 @@
     <div id="category-stats" class="empty">暂无数据</div>
   </div>
 
+  <!-- 自动回复记录 -->
+  <div class="card">
+    <h2>✉️ 自动回复记录</h2>
+    <div class="event-list" id="reply-log">
+      <div class="empty">暂无自动回复记录，当 DECLARE 邮件被处理后将自动回复</div>
+    </div>
+  </div>
+
 </div>
 
 <script>
@@ -220,6 +229,7 @@ async function fetchStatus() {
     document.getElementById('stat-declare').textContent = (data.stats.categories || {})['DECLARE'] || 0;
     document.getElementById('stat-declarations').textContent = data.stats.total_declarations;
     document.getElementById('stat-interval').textContent = data.poll_interval;
+    document.getElementById('stat-replies').textContent = data.auto_reply_count;
     document.getElementById('cfg-email').textContent = data.email;
     document.getElementById('input-interval').value = data.poll_interval;
 
@@ -276,6 +286,9 @@ function handleEvent(evt) {
   } else if (evt.type === 'declaration') {
     addDeclarationRow(evt);
     showToast('📝 标准报关单已生成: ' + evt.data.filename, 'success');
+  } else if (evt.type === 'auto_reply') {
+    addReplyLog(evt);
+    showToast('✉️ 已自动回复: ' + evt.data.to_addr, 'info');
   } else if (evt.type === 'status') {
     if (evt.data.status === 'running') {
       showToast('✅ ' + evt.data.message, 'success');
@@ -324,6 +337,21 @@ function addDeclarationRow(evt) {
     <td><button class="btn btn-sm btn-outline" onclick="openFile('${escapeHtml(evt.data.filepath)}')">📂 打开</button></td>
   `;
   tbody.prepend(tr);
+}
+
+function addReplyLog(evt) {
+  const log = document.getElementById('reply-log');
+  const empty = log.querySelector('.empty');
+  if (empty) empty.remove();
+
+  const div = document.createElement('div');
+  div.className = 'event-item';
+  div.innerHTML = `
+    <span class="time">${evt.time}</span>
+    <span class="icon">✉️</span>
+    <span style="flex:1">自动回复：${escapeHtml(evt.data.to_addr)} <span style="color:#999;font-size:12px">${escapeHtml(evt.data.subject)}</span></span>
+  `;
+  log.prepend(div);
 }
 
 async function fetchEmails() {
